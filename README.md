@@ -35,7 +35,14 @@ python3 -m app.main run-payroll --period-start 2026-01-05
 python3 -m app.main list-stubs --period-start 2026-01-05
 ```
 
-Errors are printed as a single clear message and the program exits with code 1.
+Errors:
+- Invalid input or a rule being broken (e.g. 7.3 hours, payroll already run) prints `Error: <message>` and exits with code **1**.
+- A missing or wrongly typed argument (e.g. `--rate-cents 25.00`) is caught by argparse before the app runs; it prints usage and exits with code **2**.
+
+The database file defaults to `payroll.db`. To use another file, put `--db` **before** the command:
+```bash
+python3 -m app.main --db other.db list-employees
+```
 
 ## How to test
 ```bash
@@ -54,6 +61,7 @@ app/
   main.py            # argparse CLI
 tests/
   test_pay_calculator.py
+  test_repository.py
   test_service.py
 ```
 
