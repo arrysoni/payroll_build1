@@ -27,6 +27,9 @@ python3 -m app.main list-employees
 # Record hours for an hourly employee (by ID) for a period starting on a date
 python3 -m app.main record-hours --employee-id 1 --period-start 2026-01-05 --hours 82.5
 
+# Mark an employee inactive (they are skipped in future payroll runs)
+python3 -m app.main deactivate-employee --employee-id 2
+
 # Run payroll for a period, then list the stubs
 python3 -m app.main run-payroll --period-start 2026-01-05
 python3 -m app.main list-stubs --period-start 2026-01-05
@@ -59,7 +62,7 @@ tests/
 2. Hours are entered in quarter-hour steps (7.25, 7.5, 7.75). Anything else (e.g. 7.3), 0, or more than 100 is rejected.
 3. Hours can be recorded once per employee per period. Recording again for the same employee and period is rejected.
 4. Hourly employees with no hours recorded for a period are skipped (they may be on unpaid leave). The run output lists each skipped employee and the reason.
-5. Inactive employees are skipped.
+5. Inactive employees are skipped. `deactivate-employee` marks an employee inactive; an unknown ID is an error, and deactivating someone who is already inactive does nothing (no error), so running the command twice is safe. Reactivating is out of scope.
 6. Pay periods can start on any valid date (YYYY-MM-DD). Invalid dates like 2026-02-30 are rejected. Overlapping periods are out of scope.
 7. Changing an employee's pay type or rate is out of scope.
 8. CLI only, no API.
@@ -74,9 +77,10 @@ tests/
 5. **Rounding:** the full amount is calculated exactly first, then rounded once to the nearest cent; exactly half a cent rounds up. The same rule applies to hourly and salaried pay. Python's `round()` is not used, because it rounds halves to the nearest even number (`round(2.5) == 2`).
 6. **Pay stubs are snapshots:** each stub stores the pay type, rate, regular and overtime hours, and gross pay at the time of the run, so past stubs never change if an employee's rate changes later.
 7. **A payroll run is all-or-nothing:** all stubs for a run are saved in one database transaction. If anything fails, nothing is saved.
-8. **Payroll can't run twice for a period:** the service checks first and gives a clear error, and a `UNIQUE (employee_id, period_start)` constraint on pay stubs is the real guarantee (it also covers two runs at the same moment).
-9. **Layers:** the CLI only reads input and prints output; the service holds the business rules; the repository is the only code that talks to SQLite. The service receives its repository as an argument (dependency injection), so tests can pass an in-memory database.
-10. **Patterns:** Repository (storage behind one class). *[Add Strategy / registry for pay types here only if you used it, and why.]*
+8. **Payroll can't run twice for a period:** every run inserts one row into `payroll_runs`, whose `period_start` is UNIQUE. This blocks a second run even if the first run skipped everyone (in which case no stubs exist to check). The service checks first and gives a clear error; the UNIQUE constraint is the real guarantee and also covers two runs at the same moment. The run row and all its stubs are saved in one transaction.
+9. **Database errors are translated in the repository:** a duplicate run (`sqlite3.IntegrityError`) becomes `PayrollAlreadyRunError`, and a duplicate timesheet becomes `ValidationError`, so the CLI's single `except PayrollError` catches them. Dates, pay types and booleans are converted to and from text/integers inside the repository, so the service only ever sees models. Foreign keys are enforced with `PRAGMA foreign_keys = ON`.
+10. **Layers:** the CLI only reads input and prints output; the service holds the business rules; the repository is the only code that talks to SQLite. The service receives its repository as an argument (dependency injection), so tests can pass an in-memory database.
+11. **Patterns:** Repository (storage behind one class). *[Add Strategy / registry for pay types here only if you used it, and why.]*
 
 ## Data model
 ```
@@ -93,6 +97,10 @@ timesheets
   period_start   TEXT    NOT NULL   -- YYYY-MM-DD
   quarter_hours  INTEGER NOT NULL   -- 1 to 400 (0.25 h to 100 h)
   UNIQUE (employee_id, period_start)
+
+payroll_runs
+  id            INTEGER PRIMARY KEY
+  period_start  TEXT    NOT NULL UNIQUE   -- one run per period
 
 pay_stubs
   id                      INTEGER PRIMARY KEY
@@ -120,9 +128,9 @@ pay_stubs
 
 ## Next steps
 - Tax withholding from an external tax service (an interface, a fake in tests, and handling the service being down).
-- Commands to change rates or deactivate employees, with rate history.
+- A command to reactivate employees.
+- Commands to change pay type or rate, with rate history.
 - Validation for overlapping pay periods.
-- A `payroll_runs` table (one row per run) for run-level history and auditing.
 - A REST API in front of the same service layer.
 
 ## How I used AI
