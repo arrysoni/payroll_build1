@@ -60,9 +60,9 @@ tests/
 ## Assumptions
 1. Each employee gets a unique ID when added, and that ID is how employees are told apart. Names don't have to be unique (two people can share a name), so `record-hours` and pay stubs refer to employees by ID, not name.
 2. Hours are entered in quarter-hour steps (7.25, 7.5, 7.75). Anything else (e.g. 7.3), 0, or more than 100 is rejected.
-3. Hours can be recorded once per employee per period. Recording again for the same employee and period is rejected.
-4. Hourly employees with no hours recorded for a period are skipped (they may be on unpaid leave). The run output lists each skipped employee and the reason.
-5. Inactive employees are skipped. `deactivate-employee` marks an employee inactive; an unknown ID is an error, and deactivating someone who is already inactive does nothing (no error), so running the command twice is safe. Reactivating is out of scope.
+3. Hours can be recorded once per employee per period. Recording again for the same employee and period is rejected. Hours can't be recorded for a period whose payroll has already run, because they would never be paid. Hours can still be recorded for inactive employees; they are kept but skipped at run time.
+4. Hourly employees with no hours recorded for a period are skipped (they may be on unpaid leave) and listed in the run output with the reason "no hours recorded".
+5. Inactive employees are skipped and listed in the run output with the reason "inactive". `deactivate-employee` marks an employee inactive; an unknown ID is an error, and deactivating someone who is already inactive does nothing (no error), so running the command twice is safe. Reactivating is out of scope.
 6. Pay periods can start on any valid date (YYYY-MM-DD). Invalid dates like 2026-02-30 are rejected. Overlapping periods are out of scope.
 7. Changing an employee's pay type or rate is out of scope.
 8. CLI only, no API.
@@ -124,6 +124,7 @@ pay_stubs
 - **SQLite** is a single file with no server: simple for a CLI, but not built for many users writing at once. Because SQL access is behind the repository, moving to Postgres would only change the repository.
 - **Integer quarter-hours and cents** keep math exact but need converting for display.
 - **Snapshotting the rate on each stub** stores some data twice, in exchange for history that never changes.
+- **Recording hours checks "payroll already run" and then inserts, in two steps.** A payroll run landing between them could still let hours in. That's acceptable for a single-user CLI; a proper fix would check and insert in the same transaction.
 - **Skipping no-hours employees** keeps payroll moving for everyone else, but someone has to read the skipped list.
 
 ## Next steps
